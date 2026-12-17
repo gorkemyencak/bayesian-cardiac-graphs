@@ -1,0 +1,46 @@
+# Virtual environment
+.venv/
+venv/
+
+# Local Poetry configuration
+poetry.toml
+
+# Personal project documentation
+project_structure.md
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Testing and linting
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Environment variables
+.env
+
+# Datasets
+data/raw/
+data/processed/
+
+# Experiment outputs
+outputs/
+
+# Model checkpoints
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.safetensors
+
+# Build artifacts
+build/
+dist/
