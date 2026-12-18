@@ -121,7 +121,7 @@ class CardiacSurgeryLoader:
             if raw_dir is None
             else Path(raw_dir)
         )
-        self.directory = root / "cardiac_surgery" / f"zennodo-{source.record_id}"
+        self.directory = root / "cardiac_surgery" / f"zenodo-{source.record_id}"
 
     def _fetch(
             self,
