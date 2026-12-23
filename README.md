@@ -1,75 +1,96 @@
-# Bayesian graph recovery and cardiac outcome prediction
+# Bayesian graph recovery and cardiac outcome prediction  
 
 When several plausible graphs explain the same preoperative data, does averaging their predictions give better estimates of in-hospital mortality than choosing a single graph? Can we recover the dependencies among preoperative predictors?
 
-**Project Status** - The Python package and Poetry environment are in place. The immediate next step is to implement and test a data loader class for a real-world cardiac surgery dataset. The experiments below are planned, no model results are available yet. We will test graph recovery and prediction separately.  
+**Project Status** - The data loader and exploratory analysis are complete. We selected 19 predictors for the primary graph and two additional indicators for sensitivity analyses. The next step is preprocessing. Graph recovery and prediction experiments are planned.  
   
-### Recover the predictor graph  
-
+## Data and scope  
+  
+The cardiac surgery dataset contains 1,486 procedures with 50 fields. Loader module downloads the versioned data and codebook, verifies theşr checksums and checks the schema. It caches the files under `data/raw/`, which Git ignores.  
+  
+The outcome is death during the index admission. The unit of analysis is a procedure. The released data do not let us reliably link repeat procedures for the same patient across years.  
+  
+| Surgery years | Procedures | Use |
+|---|---:|---|
+| 2019–2023 | 1,096 | Develop the predictor specification, learn graphs and fit prediction models |
+| 2024–2025 | 374 | Evaluate predictions on later procedures |
+| 2026 | 16 | Set aside because follow-up may be incomplete |
+  
+The initial data audit covered the full release. We used the training period for detailed predictor analyses, the outcome summary and the final node specification. We will fit preprocessing and graph estimation wtihin each training split, keeping mortality and published risk scores outside the predictor graph.  
+  
+### What the exploratory analysis established  
+  
+- **Predictor definitions:** Five numeric fields, one ordered renal category and 13 binary indicators give 19 nodes and 171 possible undirected pairs. We keep one representation of each concept where coding rules create redundant fields.
+- **Sparse indicators:** Only two training procedures `recent_mi_sts = 1` and four have `extracardiac_art = 1`. We reserve these fields for sensitivity analyses when they vary in the fitting sample.
+- **Missing data:** Four predictors have 130 missing entries across 102 procedures. A complete-case restriction would remove 60 procedures from 2019 alone. We preserve missing entries for the graph analysis and will evaluate a complete-case fit separately.
+- **Mortality:** There were 94 in-hospital deaths among the 1,096 training procedures (8.58%). Predicting no deaths would give 91.42% accuracy while missing every death. We will assess the quality of predicted probabilities.  
+  
+  
+The clinical cohort has no known reference graph. We can evaluate edge stability and prediction here. Simulations with known edges will let us measure graph recovery directly.  
+  
+## Planned experiments  
+  
+### 1. Recover the predictor graph  
+  
 Each node represents a predictor. In the Gaussian model, an undirected edge connects two variables that remain dependent after conditioning on all other variables. With covariance matrix $\Sigma$ and precision matrix $K = \Sigma^{-1}$, the reference graph has an edge between distinct nodes $j$ and $k$ exactly when $K_{jk} \ne 0$.  
   
-The first Bayesian analysis will estimate a distribution over graphs from training predictors $X_{\mathrm{train}}$ alone. For a finite set of $M$ possible graphs, an edge's posterior inclusion probability is the total weight of all graphs containing it.  
-  
+We will estimate graph weights from training predictors alone. For a finite set of graphs, an edge's posterior inclusion probability is the sum of the weights of graphs that contain it.  
+
  ```math
 \pi_{jk} = P\bigl((j,k) \in E(G) \mid X_{\mathrm{train}}\bigr)
 = \sum_{m=1}^{M} w_m \, \mathbf{1}\bigl\{(j,k) \in E(G_m)\bigr\}
 ```
-
-Here, $E(G_m)$ i the edge set of graph $G_m$, and $w_m$ is its normalized posterior weight. For sampled graphs, we will estimate this sum using their sampling weights;  
-
-- **Check the graph calculation:** A toy example will be conducted on a pre-determined set of labelled nodes to enumerate all undirected graphs. We want to verify that each edge retains its prior inclusion probability with no observations.  
-- **Simulate mixed predictors:** We will generate a Gaussian vector with a known sparse precision matrix, and threshold selected components to create binary and ordered variables. We will fit a Gaussian copula graphical model with BDgraph, and socre recovery against the latent graph since thresholding can change conditional dependencies among observed variables.  
-- **Measure recovery:** We would rank the same unordered pairs twice, once by posterior inclusion probability and once by the edge scores learned by a graph neural network (GNN), and using average precision and ROC AUC to evaluate both rankings. The edge probabilities will be assessed using the Brier score. We will investigate whether the GNN used target labels to learn its scores. 
+  
+Here, $E(G_m)$ i the edge set of graph $G_m$, and $w_m$ is its normalized posterior weight.  
+  
+1. **Check the graph calculation:** Enumerate all undirected graphs on a small labelled node set. Wen want to verify that each edge retains its prior inclusion probability with no observations.
+2. **Simulate mixed predictors:** We will generate a Gaussian vector with a known sparse precision matrix, and threshold selected components to obtain binary and ordered variables. We will fit a Gaussian copula graphical model with BDgraph, and score recovery against the latent graph since thresholding can change conditional dependencies among observed variables.
+3. **Measure recovery:** We will rank the same unordered pairs by Bayesian edge inclusion probabilities and by scores from a graph neural network (GNN). We will report average precision and ROC AUC, ad use the Brier score to assess edge probabilities. We will investigate whether the GNN used target labels to learn its scores.  
   
   
- ### Test whether averaging over graphs improves prediction  
+### 2. Compare a single graph with graph averaging  
   
-A graph represents interactions among predictors. We still need to compare several graphs since an edge can be uncertain even when both variable in scope are meaningful predictors. 
-
-E.g. Consider a hypothetical patient. 3 candidate graphs lead to 3 different predictions.
-Graph | Posterior probability | Predicted mortality |
-|---|---:|---:|
-| $G_1$ | 50% | 2% |
-| $G_2$ | 30% | 4% |
-| $G_3$ | 20% | 7%
+For each candidate graph, we will fit a regularized logistic model with main effects and interactions selected by its edges. Training targets enter the prediction models while the graph weights remain fixed.  
   
-**Structural uncertainty** - The edge appears in $G_1$ and $G_3$, so its posterior inclusion probability is **70%**. This describes *structural uncertainty* among features considering the underlying true graph structure.  
-     
-**Prediction** - Selecting the most probable graph yields **2%**. Averaging the predictions yields **3.6%**. These numbers illustrate the decision the project will evaluate on held-out cases.  
-  
-```math
-\hat{p}(x) = \sum_{m=1}^{M} w_m \hat{p}_m(x),
-\qquad \sum_{m=1}^{M} w_m = 1
+ ```math
+\widehat{p}(x) = \sum_{m=1}^{M} w_m \, \widehat{p}_m(x),
+\qquad \sum_{m=1}^{M} w_m = 1.
 ```
-Here, $w_m$ is the normalized posterior weight of graph $G_m$, and $\hat{p}_m(x)$ is the probability predicted for a patient with features $x$ using that graph $G_m$. We will fit the prediction models using the training outcomes while keeping the graph weights fixed.  
+
+  A hypothetical example illustrates the distinction between uncertainty about an edge and uncertainty about a prediction.  
   
-### Controlled comparison  
+| Candidate graph | Posterior weight | Predicted mortality | Contains the edge of interest |
+|---|---:|---:|---|
+| $G_1$ | 50% | 2% | Yes |
+| $G_2$ | 30% | 4% | No |
+| $G_3$ | 20% | 7% | Yes |  
   
-While keeping the same mixed-type predictors and data splits, we would generate outcomes with interactions on graph edges, interactions only between unconnected edges, or no interactions. In each setting, we would evaluate the most probable graph, a weighted average across plausible graphs by fitting regularized logistic regression, and letting each candidate graph select the interaction dependency structure.  
+The edge has a 70% posterior inclusion probability. This describes *structural uncertainty* among features considering the underlying true graph structure. The most probable graph predicts **2% mortality** for this example. The weighted prediction is **3.6%**.  
   
-Then, we would compare a baseline model using the *maximum a posteriori* (MAP) graph, and the graph-weighted average. The primary comparison on each held-out test set will be  
+### 3. Evaluate prediction under controlled conditions  
+  
+We will hold the predictors and splits fixed while generating outcomes with interactions on graph edges, interactions on unconnected predictor pairs or no interactions. Each experiment will compare a main-effects baseline, the maximum a posteriori (MAP) graph and a weighted average across graphs.  
   
 ```math
 \Delta = \mathrm{LogLoss}_{\mathrm{average}} - \mathrm{LogLoss}_{\mathrm{MAP}}
 ```
-Comparing the difference with edge recovery across simulationsand reporting the calibration and variation in individual predictions wiill be the next natural step in measuring whether averaging several plausible graphs improves the prediction over model outcomes. Note that **a negative difference favours averaing.**  
   
-### Data and scope  
+Comparing the difference with edge recovery across simulations and reporting the calibration and variation in individual predictions will be the next natural step in measuring whether averaging several plausible graphs improves the prediction over model outcomes. Note that **a negative difference favours averaing.**  
   
-This section will be revisited after performing data loader class and its data verification steps...  
+Later work will investigate how posterior graphs can guide a tabular model and how to learn graph structure jointly with neural network parameters. The current release supports in-hospital mortality. Studying postoperative quality of life would require a dataset with that outcome. Certain GNN components will be subject to prediction accuracy whether graph-level deep learning methods helps recovering the underlying true graph feature dependency structure; thus, it will improve the model predictions.
   
-The true graph is unknown in tihs cohort. We can assess edge stability across training splits and predictive accuracy on held-out targets. Only the simulations will allow direct measurement of graph recovery.
-
-Later experiments will use posterior graphs to guide a tabular foundation model and explore joint inference of graph structure and neural network parameters. Certain GNN components will be subject to investigating the postoperative quality-of-life prediction accuracy whether graph-level deep learning methods helps recovering the underlying true graph feature dependency structure; thus, it will improve the model predictions.
+### Reproduce the exploratory analysis  
   
-### Run the package import check
+Use Python 3.12 and Poetry 2. From the repository root, run the following commands.  
   
-Use Python 3.121 and Poetry 2. From the repository root, run  
 ```bash
+poetry config virtualenvs.in-project true --local
 poetry env use python3.12
 poetry install
-poetry run python -c "import cardiac_graphs.data; print(cardiac_graphs.data.__file__)"
+poetry run python -c "from cardiac_graphs.data.loader import CardiacSurgeryLoader"
 ```
+
+In VS Code, open the eda notebook, select the project's Poetry environment as the Jupyter kernel and choose **Run All**. The loader reuses locally cached files after verifying their checksums.  
 
 ### Research direction
 
